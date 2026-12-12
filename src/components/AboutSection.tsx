@@ -84,19 +84,20 @@ export function AboutSection() {
               </div>
 
               <div className="about-bento-trust">
-                <div className="d-flex align-items-center gap-3">
-                  <div className="about-bento-avatars">
-                    <img src="/assets/team-1.jpg" alt="Driver 1" />
-                    <img src="/assets/team-2.jpg" alt="Driver 2" />
-                    <img src="/assets/team-3.jpg" alt="Driver 3" />
-                  </div>
-                  <div className="about-editorial-micro">
-                    Delighting You
-                    <br />
-                    Always
+                <div className="d-flex align-items-center justify-content-between gap-2">
+                  <span className="vehicle-editorial-tag">Global Corridors</span>
+                  <span className="about-editorial-micro mb-0">
+                    EU • UAE • JP → ADDIS
+                  </span>
+                </div>
+                <div>
+                  <h4 className="about-bento-trust-label mb-1">
+                    <span className="text-primary">500+</span> Delivered
+                  </h4>
+                  <div className="about-editorial-micro mb-0">
+                    Inspected &amp; Customs Cleared
                   </div>
                 </div>
-                <h4 className="about-bento-trust-label">Precision</h4>
               </div>
             </div>
           </div>
