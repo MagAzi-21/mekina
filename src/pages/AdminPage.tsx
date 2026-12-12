@@ -2,9 +2,11 @@ import { ChangeEvent, FormEvent, useState } from 'react';
 import { BreadcrumbHeader } from '../components/BreadcrumbHeader';
 import {
   DEFAULT_GALLERY_ITEMS,
+  isSupabaseConfigured,
   saveDeliveries,
   saveGallery,
   saveVehicles,
+  uploadMediaFile,
   useSiteData,
 } from '../data/siteStore';
 import { BLOG_POSTS, VEHICLES } from '../data/templateData';
@@ -45,21 +47,6 @@ const EMPTY_DELIVERY: Omit<BlogPost, 'id'> = {
   delay: '0.1s',
 };
 
-function readImageFile(
-  e: ChangeEvent<HTMLInputElement>,
-  onLoad: (dataUrl: string) => void
-) {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    if (typeof reader.result === 'string') {
-      onLoad(reader.result);
-    }
-  };
-  reader.readAsDataURL(file);
-}
-
 export function AdminPage() {
   const { vehicles, gallery, deliveries } = useSiteData();
   const [isUnlocked, setIsUnlocked] = useState(
@@ -68,18 +55,57 @@ export function AdminPage() {
   const [passcode, setPasscode] = useState('');
   const [authError, setAuthError] = useState('');
   const [activeTab, setActiveTab] = useState<AdminTab>('vehicles');
+  const [statusMessage, setStatusMessage] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
 
-  // Vehicle form state
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [vehicleForm, setVehicleForm] = useState<Omit<Vehicle, 'id'>>(EMPTY_VEHICLE);
 
-  // Gallery form state
   const [editingGalleryId, setEditingGalleryId] = useState<string | null>(null);
   const [galleryForm, setGalleryForm] = useState<Omit<GalleryItem, 'id'>>(EMPTY_GALLERY);
 
-  // Delivery form state
   const [editingDeliveryId, setEditingDeliveryId] = useState<string | null>(null);
   const [deliveryForm, setDeliveryForm] = useState<Omit<BlogPost, 'id'>>(EMPTY_DELIVERY);
+
+  const runSave = async (action: () => Promise<void>, successText: string) => {
+    setIsBusy(true);
+    setStatusMessage('');
+    try {
+      await action();
+      setStatusMessage(
+        isSupabaseConfigured
+          ? `${successText} (Synced to Supabase for all users)`
+          : `${successText} (Saved locally — add Supabase env vars to sync globally)`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Save failed';
+      setStatusMessage(`Error: ${msg}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleImageUpload = async (
+    e: ChangeEvent<HTMLInputElement>,
+    onUrl: (url: string) => void
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsBusy(true);
+    setStatusMessage('');
+    try {
+      const url = await uploadMediaFile(file);
+      onUrl(url);
+      setStatusMessage(
+        isSupabaseConfigured ? 'Image uploaded to Supabase Storage.' : 'Image loaded locally.'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Upload failed';
+      setStatusMessage(`Upload error: ${msg}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
   const handleUnlock = (e: FormEvent) => {
     e.preventDefault();
@@ -98,19 +124,19 @@ export function AdminPage() {
     setPasscode('');
   };
 
-  // Vehicle handlers
-  const handleVehicleSubmit = (e: FormEvent) => {
+  const handleVehicleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (editingVehicleId) {
-      saveVehicles(
-        vehicles.map((item) =>
+    const next = editingVehicleId
+      ? vehicles.map((item) =>
           item.id === editingVehicleId ? { ...vehicleForm, id: editingVehicleId } : item
         )
-      );
-      setEditingVehicleId(null);
-    } else {
-      saveVehicles([...vehicles, { ...vehicleForm, id: `car-${Date.now()}` }]);
-    }
+      : [...vehicles, { ...vehicleForm, id: `car-${Date.now()}` }];
+
+    await runSave(
+      () => saveVehicles(next),
+      editingVehicleId ? 'Vehicle updated.' : 'Vehicle added.'
+    );
+    setEditingVehicleId(null);
     setVehicleForm(EMPTY_VEHICLE);
   };
 
@@ -120,27 +146,30 @@ export function AdminPage() {
     setVehicleForm(rest);
   };
 
-  const handleRemoveVehicle = (id: string) => {
-    saveVehicles(vehicles.filter((item) => item.id !== id));
+  const handleRemoveVehicle = async (id: string) => {
+    await runSave(
+      () => saveVehicles(vehicles.filter((item) => item.id !== id)),
+      'Vehicle removed.'
+    );
     if (editingVehicleId === id) {
       setEditingVehicleId(null);
       setVehicleForm(EMPTY_VEHICLE);
     }
   };
 
-  // Gallery handlers
-  const handleGallerySubmit = (e: FormEvent) => {
+  const handleGallerySubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (editingGalleryId) {
-      saveGallery(
-        gallery.map((item) =>
+    const next = editingGalleryId
+      ? gallery.map((item) =>
           item.id === editingGalleryId ? { ...galleryForm, id: editingGalleryId } : item
         )
-      );
-      setEditingGalleryId(null);
-    } else {
-      saveGallery([...gallery, { ...galleryForm, id: `gal-${Date.now()}` }]);
-    }
+      : [...gallery, { ...galleryForm, id: `gal-${Date.now()}` }];
+
+    await runSave(
+      () => saveGallery(next),
+      editingGalleryId ? 'Photo updated.' : 'Photo added.'
+    );
+    setEditingGalleryId(null);
     setGalleryForm(EMPTY_GALLERY);
   };
 
@@ -150,27 +179,30 @@ export function AdminPage() {
     setGalleryForm(rest);
   };
 
-  const handleRemoveGallery = (id: string) => {
-    saveGallery(gallery.filter((item) => item.id !== id));
+  const handleRemoveGallery = async (id: string) => {
+    await runSave(
+      () => saveGallery(gallery.filter((item) => item.id !== id)),
+      'Photo removed.'
+    );
     if (editingGalleryId === id) {
       setEditingGalleryId(null);
       setGalleryForm(EMPTY_GALLERY);
     }
   };
 
-  // Delivery handlers
-  const handleDeliverySubmit = (e: FormEvent) => {
+  const handleDeliverySubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (editingDeliveryId) {
-      saveDeliveries(
-        deliveries.map((item) =>
+    const next = editingDeliveryId
+      ? deliveries.map((item) =>
           item.id === editingDeliveryId ? { ...deliveryForm, id: editingDeliveryId } : item
         )
-      );
-      setEditingDeliveryId(null);
-    } else {
-      saveDeliveries([...deliveries, { ...deliveryForm, id: `delivery-${Date.now()}` }]);
-    }
+      : [...deliveries, { ...deliveryForm, id: `delivery-${Date.now()}` }];
+
+    await runSave(
+      () => saveDeliveries(next),
+      editingDeliveryId ? 'Arrival updated.' : 'Arrival added.'
+    );
+    setEditingDeliveryId(null);
     setDeliveryForm(EMPTY_DELIVERY);
   };
 
@@ -180,8 +212,11 @@ export function AdminPage() {
     setDeliveryForm(rest);
   };
 
-  const handleRemoveDelivery = (id: string) => {
-    saveDeliveries(deliveries.filter((item) => item.id !== id));
+  const handleRemoveDelivery = async (id: string) => {
+    await runSave(
+      () => saveDeliveries(deliveries.filter((item) => item.id !== id)),
+      'Arrival removed.'
+    );
     if (editingDeliveryId === id) {
       setEditingDeliveryId(null);
       setDeliveryForm(EMPTY_DELIVERY);
@@ -260,10 +295,19 @@ export function AdminPage() {
                   </button>
                 </div>
 
-                <button type="button" className="admin-reset-btn" onClick={handleLock}>
-                  <i className="fas fa-lock me-2"></i>Lock Admin
-                </button>
+                <div className="d-flex align-items-center gap-2 flex-wrap">
+                  <span className="vehicle-editorial-tag">
+                    {isSupabaseConfigured ? 'Supabase: Connected' : 'Local Mode'}
+                  </span>
+                  <button type="button" className="admin-reset-btn" onClick={handleLock}>
+                    <i className="fas fa-lock me-2"></i>Lock Admin
+                  </button>
+                </div>
               </div>
+
+              {statusMessage && (
+                <div className="mb-4 contact-editorial-success">{statusMessage}</div>
+              )}
 
               {activeTab === 'vehicles' && (
                 <div className="row g-4">
@@ -276,7 +320,10 @@ export function AdminPage() {
                         <button
                           type="button"
                           className="admin-reset-btn"
-                          onClick={() => saveVehicles(VEHICLES)}
+                          disabled={isBusy}
+                          onClick={() =>
+                            runSave(() => saveVehicles(VEHICLES), 'Vehicles reset to defaults.')
+                          }
                         >
                           Reset Defaults
                         </button>
@@ -384,16 +431,25 @@ export function AdminPage() {
                             type="file"
                             accept="image/*"
                             className="form-control contact-editorial-input py-2 px-3"
+                            disabled={isBusy}
                             onChange={(e) =>
-                              readImageFile(e, (url) =>
+                              handleImageUpload(e, (url) =>
                                 setVehicleForm({ ...vehicleForm, image: url })
                               )
                             }
                           />
                         </div>
                         <div className="col-12 d-flex gap-2">
-                          <button type="submit" className="hero-cta-pill border-0 flex-grow-1">
-                            {editingVehicleId ? 'Update Vehicle' : 'Add Vehicle'}
+                          <button
+                            type="submit"
+                            className="hero-cta-pill border-0 flex-grow-1"
+                            disabled={isBusy}
+                          >
+                            {isBusy
+                              ? 'Saving...'
+                              : editingVehicleId
+                                ? 'Update Vehicle'
+                                : 'Add Vehicle'}
                           </button>
                           {editingVehicleId && (
                             <button
@@ -434,6 +490,7 @@ export function AdminPage() {
                             <button
                               type="button"
                               className="admin-action-btn admin-delete-btn"
+                              disabled={isBusy}
                               onClick={() => handleRemoveVehicle(item.id)}
                             >
                               Remove
@@ -457,7 +514,13 @@ export function AdminPage() {
                         <button
                           type="button"
                           className="admin-reset-btn"
-                          onClick={() => saveGallery(DEFAULT_GALLERY_ITEMS)}
+                          disabled={isBusy}
+                          onClick={() =>
+                            runSave(
+                              () => saveGallery(DEFAULT_GALLERY_ITEMS),
+                              'Gallery reset to defaults.'
+                            )
+                          }
                         >
                           Reset Defaults
                         </button>
@@ -490,16 +553,25 @@ export function AdminPage() {
                             type="file"
                             accept="image/*"
                             className="form-control contact-editorial-input py-2 px-3"
+                            disabled={isBusy}
                             onChange={(e) =>
-                              readImageFile(e, (url) =>
+                              handleImageUpload(e, (url) =>
                                 setGalleryForm({ ...galleryForm, image: url })
                               )
                             }
                           />
                         </div>
                         <div className="col-12 d-flex gap-2">
-                          <button type="submit" className="hero-cta-pill border-0 flex-grow-1">
-                            {editingGalleryId ? 'Update Photo' : 'Add Photo'}
+                          <button
+                            type="submit"
+                            className="hero-cta-pill border-0 flex-grow-1"
+                            disabled={isBusy}
+                          >
+                            {isBusy
+                              ? 'Saving...'
+                              : editingGalleryId
+                                ? 'Update Photo'
+                                : 'Add Photo'}
                           </button>
                           {editingGalleryId && (
                             <button
@@ -538,6 +610,7 @@ export function AdminPage() {
                             <button
                               type="button"
                               className="admin-action-btn admin-delete-btn"
+                              disabled={isBusy}
                               onClick={() => handleRemoveGallery(item.id)}
                             >
                               Remove
@@ -561,7 +634,13 @@ export function AdminPage() {
                         <button
                           type="button"
                           className="admin-reset-btn"
-                          onClick={() => saveDeliveries(BLOG_POSTS)}
+                          disabled={isBusy}
+                          onClick={() =>
+                            runSave(
+                              () => saveDeliveries(BLOG_POSTS),
+                              'Recent arrivals reset to defaults.'
+                            )
+                          }
                         >
                           Reset Defaults
                         </button>
@@ -618,16 +697,25 @@ export function AdminPage() {
                             type="file"
                             accept="image/*"
                             className="form-control contact-editorial-input py-2 px-3"
+                            disabled={isBusy}
                             onChange={(e) =>
-                              readImageFile(e, (url) =>
+                              handleImageUpload(e, (url) =>
                                 setDeliveryForm({ ...deliveryForm, image: url })
                               )
                             }
                           />
                         </div>
                         <div className="col-12 d-flex gap-2">
-                          <button type="submit" className="hero-cta-pill border-0 flex-grow-1">
-                            {editingDeliveryId ? 'Update Arrival' : 'Add Arrival'}
+                          <button
+                            type="submit"
+                            className="hero-cta-pill border-0 flex-grow-1"
+                            disabled={isBusy}
+                          >
+                            {isBusy
+                              ? 'Saving...'
+                              : editingDeliveryId
+                                ? 'Update Arrival'
+                                : 'Add Arrival'}
                           </button>
                           {editingDeliveryId && (
                             <button
@@ -668,6 +756,7 @@ export function AdminPage() {
                             <button
                               type="button"
                               className="admin-action-btn admin-delete-btn"
+                              disabled={isBusy}
                               onClick={() => handleRemoveDelivery(item.id)}
                             >
                               Remove
