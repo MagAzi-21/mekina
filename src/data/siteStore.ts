@@ -39,17 +39,26 @@ function writeStorage<T>(key: string, value: T) {
   window.dispatchEvent(new Event(STORE_EVENT));
 }
 
+function getSupabaseHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: SUPABASE_KEY ?? '',
+    ...extra,
+  };
+  if (SUPABASE_KEY && !SUPABASE_KEY.startsWith('sb_publishable_')) {
+    headers.Authorization = `Bearer ${SUPABASE_KEY}`;
+  }
+  return headers;
+}
+
 async function upsertSupabaseKey<T>(contentKey: string, data: T): Promise<void> {
   if (!SUPABASE_URL || !SUPABASE_KEY) return;
 
   const res = await fetch(`${SUPABASE_URL}/rest/v1/site_content?on_conflict=key`, {
     method: 'POST',
-    headers: {
+    headers: getSupabaseHeaders({
       'Content-Type': 'application/json',
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
       Prefer: 'resolution=merge-duplicates',
-    },
+    }),
     body: JSON.stringify([{ key: contentKey, data }]),
   });
 
@@ -64,10 +73,7 @@ async function fetchAllFromSupabase() {
 
   try {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/site_content?select=key,data`, {
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-      },
+      headers: getSupabaseHeaders(),
     });
     if (!res.ok) return;
 
@@ -93,12 +99,10 @@ export async function uploadMediaFile(file: File): Promise<string> {
 
     const res = await fetch(`${SUPABASE_URL}/storage/v1/object/mekina-images/${fileName}`, {
       method: 'POST',
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
+      headers: getSupabaseHeaders({
         'Content-Type': file.type || 'application/octet-stream',
         'x-upsert': 'true',
-      },
+      }),
       body: file,
     });
 
